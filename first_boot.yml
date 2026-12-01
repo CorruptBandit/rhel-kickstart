@@ -1,0 +1,32 @@
+---
+# Run by ansible-pull on first boot, after SCAP hardening.
+- name: First boot
+  hosts: localhost
+  connection: local
+  become: true
+  tasks:
+    - name: Remove installer copies of the kickstart (they contain secrets)
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /root/original-ks.cfg
+        - /root/anaconda-ks.cfg
+
+    - name: Persist net.ipv4.ip_forward=1 (sorts after the hardening drop-ins)
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-zz-ip-forward.conf
+        content: "net.ipv4.ip_forward = 1\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Re-apply all sysctl config, as boot would
+      ansible.builtin.command: sysctl --system
+      changed_when: false
+
+    - name: Fail if forwarding is still off
+      ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+      register: fwd
+      changed_when: false
+      failed_when: fwd.stdout | trim != "1"
