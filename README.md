@@ -1,6 +1,6 @@
-# rhel10-kickstart
+# rhel-kickstart
 
-Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** hardening via the shipped Ansible playbook, then a one-shot `ansible-pull` on first boot (re-enables IPv4 forwarding).
+Unattended RHEL install:Red Hat registration, SCAP **CIS Level 1** hardening via the shipped Ansible playbook, then a one-shot `ansible-pull` on first boot.
 
 | File | Purpose |
 |---|---|
