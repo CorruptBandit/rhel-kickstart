@@ -11,7 +11,7 @@ Unattended RHEL install:Red Hat registration, SCAP **CIS Level 1** hardening via
 ## Render a kickstart
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main/scripts/render-ks.sh | bash
+curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel-kickstart/main/scripts/render-ks.sh | bash
 ```
 
 It prompts on the terminal for the admin user and password (hashed locally, never stored in plain text), SSH key, hostname, Red Hat org ID and activation key, SCAP profile, and the first-boot playbook repo and branch. It writes `ks.cfg` (mode 600) in the current directory. Press Enter to accept a default. Type `none` to skip the hostname or the first-boot playbook, and leave the org ID blank to skip registration.
