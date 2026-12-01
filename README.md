@@ -6,7 +6,7 @@ Unattended RHEL install:Red Hat registration, SCAP **CIS Level 1** hardening via
 |---|---|
 | `ks.cfg.pkrtpl.hcl` | Kickstart template (Packer `templatefile` syntax) |
 | `scripts/render-ks.sh` | Renders the template into `ks.cfg` from `KS_*` env vars, no Packer needed |
-| `first-boot.yml` | Playbook the installed system pulls on first boot (this repo, root) |
+| `first_boot.yml` | Playbook the installed system pulls on first boot (this repo, root) |
 
 ## Render a kickstart
 
@@ -59,5 +59,5 @@ Pass the template variables to `templatefile()`:
 - **Install source:** with RHSM values set, packages come from the Red Hat CDN. Without them you need the full DVD ISO.
 - **Disk:** single-disk LVM by percentage, with separate mounts for CIS Level 1 (`/home`, `/var`, `/var/log`, `/var/log/audit`, `/tmp`, `/var/tmp`) and about 6% left unallocated. XFS can't shrink, so grow later with `lvextend -r`. Use a disk of 100 GiB or more.
 - **Hardening:** the SCAP playbook runs in the installer chroot, so some service-state tasks may report errors. See `/root/ks-post.log`.
-- **IPv4 forwarding:** CIS turns it off and `first-boot.yml` turns it back on, so expect that one rule to fail a scan.
+- **IPv4 forwarding:** CIS turns it off and `first_boot.yml` turns it back on, so expect that one rule to fail a scan.
 - **First boot:** `systemctl status first-boot-ansible` and `journalctl -u first-boot-ansible -o cat`. It also deletes the installer's copies of the kickstart in `/root`.
