@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Render ks.cfg.pkrtpl.hcl into a kickstart from KS_* environment variables.
-# Prompts for the secrets. Run from a clone, or:  curl -fsSL <raw-url>/scripts/render-ks.sh | bash
+# Prompts for the secrets. Run from a clone, or:  curl -fsSL <raw-url>/scripts/render_ks.sh | bash
 set -euo pipefail
 
-REPO_RAW="${KS_REPO_RAW:-https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main}"
+REPO_RAW="${KS_REPO_RAW:-https://raw.githubusercontent.com/CorruptBandit/rhel-kickstart/feature/rhel10}"
 OUT="${KS_OUT:-ks.cfg}"
 
 # Prompts read from the terminal (stdin is the script itself when piped from curl).
@@ -58,7 +58,7 @@ ask KS_HOSTNAME "Hostname (none = from DHCP)" homelab.home.arpa
 ask KS_RHSM_ORG "Red Hat org ID (blank to skip registration)"
 if [ -n "${KS_RHSM_ORG:-}" ]; then ask KS_RHSM_ACTIVATION_KEY "Red Hat activation key" "" secret; else export KS_RHSM_ACTIVATION_KEY=""; fi
 ask KS_SCAP_PROFILE "SCAP profile" cis_server_l1
-ask KS_PLAYBOOK_REPO "first-boot playbook repo (none to skip)" "https://github.com/CorruptBandit/rhel10-kickstart.git"
+ask KS_PLAYBOOK_REPO "first_boot playbook repo (none to skip)" "https://github.com/CorruptBandit/rhel-kickstart"
 ask KS_PLAYBOOK_BRANCH "Playbook branch" main
 for v in KS_HOSTNAME KS_PLAYBOOK_REPO; do [ "${!v}" = none ] && export "$v="; done
 

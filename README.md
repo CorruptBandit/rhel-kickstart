@@ -5,18 +5,18 @@ Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** ha
 | File | Purpose |
 |---|---|
 | `ks.cfg.pkrtpl.hcl` | Kickstart template (Packer `templatefile` syntax) |
-| `scripts/render-ks.sh` | Renders the template into `ks.cfg` from `KS_*` env vars, no Packer needed |
+| `scripts/render_ks.sh` | Renders the template into `ks.cfg` from `KS_*` env vars, no Packer needed |
 | `first-boot.yml` | Playbook the installed system pulls on first boot (this repo, root) |
 
 ## Render a kickstart
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main/scripts/render-ks.sh | bash
+curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main/scripts/render_ks.sh | bash
 ```
 
 It prompts on the terminal for the admin user and password (hashed locally, never stored in plain text), SSH key, hostname, Red Hat org ID and activation key, SCAP profile, and the first-boot playbook repo and branch. It writes `ks.cfg` (mode 600) in the current directory. Press Enter to accept a default. Type `none` to skip the hostname or the first-boot playbook, and leave the org ID blank to skip registration.
 
-Read the script before piping it to bash. It reads input from your terminal and writes one local file. A clone also works: `./scripts/render-ks.sh`.
+Read the script before piping it to bash. It reads input from your terminal and writes one local file. A clone also works: `./scripts/render_ks.sh`.
 
 Any `KS_*` variable already set in the environment is used without prompting (for example `KS_ADMIN_USERNAME`, `KS_RHSM_ORG`). `KS_OUT` sets the output path, and `KS_LANG`, `KS_KEYBOARD` and `KS_TIMEZONE` override the en_GB defaults.
 
