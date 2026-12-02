@@ -1,20 +1,20 @@
-# rhel10-kickstart
+# rhel-kickstart
 
-Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** hardening via the shipped Ansible playbook, then a one-shot `ansible-pull` on first boot (re-enables IPv4 forwarding).
+Unattended RHEL install:Red Hat registration, SCAP **CIS Level 1** hardening via the shipped Ansible playbook, then a one-shot `ansible-pull` on first boot.
 
 | File | Purpose |
 |---|---|
 | `ks.cfg.pkrtpl.hcl` | Kickstart template (Packer `templatefile` syntax) |
-| `scripts/render_ks.sh` | Renders the template into `ks.cfg` from `KS_*` env vars, no Packer needed |
-| `first-boot.yml` | Playbook the installed system pulls on first boot (this repo, root) |
+| `render_ks.sh` | Renders the template into `ks.cfg` from `KS_*` env vars, no Packer needed |
+| `first_boot.yml` | Playbook the installed system pulls on first boot (this repo, root) |
 
 ## Render a kickstart
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main/scripts/render_ks.sh | bash
+curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel-kickstart/main/render_ks.sh | bash
 ```
 
-It prompts on the terminal for the admin user and password (hashed locally, never stored in plain text), SSH key, hostname, Red Hat org ID and activation key, SCAP profile, and the first-boot playbook repo and branch. It writes `ks.cfg` (mode 600) in the current directory. Press Enter to accept a default. Type `none` to skip the hostname or the first-boot playbook, and leave the org ID blank to skip registration.
+It prompts on the terminal for the admin user and password (hashed locally, never stored in plain text), SSH key, hostname, Red Hat org ID and activation key, SCAP profile, and the first_boot playbook repo and branch. It writes `ks.cfg` (mode 600) in the current directory. Press Enter to accept a default. Type `none` to skip the hostname or the first_boot playbook, and leave the org ID blank to skip registration.
 
 Read the script before piping it to bash. It reads input from your terminal and writes one local file. A clone also works: `./scripts/render_ks.sh`.
 
@@ -29,7 +29,7 @@ Any `KS_*` variable already set in the environment is used without prompting (fo
 | `hostname` | `homelab.home.arpa` | left to DHCP |
 | `rhsm_org`, `rhsm_activation_key` | | no registration, no Insights |
 | `scap_profile` | `cis_server_l1` | |
-| `playbook_repo`, `playbook_branch` | this repo, `main` | no first-boot unit |
+| `playbook_repo`, `playbook_branch` | this repo, `main` | no first_boot unit |
 | `lang`, `keyboard`, `timezone` | `en_GB.UTF-8`, `--vckeymap=uk --xlayouts='gb'`, `Europe/London` | |
 
 ## Deliver it (USB)
@@ -59,5 +59,5 @@ Pass the template variables to `templatefile()`:
 - **Install source:** with RHSM values set, packages come from the Red Hat CDN. Without them you need the full DVD ISO.
 - **Disk:** single-disk LVM by percentage, with separate mounts for CIS Level 1 (`/home`, `/var`, `/var/log`, `/var/log/audit`, `/tmp`, `/var/tmp`) and about 6% left unallocated. XFS can't shrink, so grow later with `lvextend -r`. Use a disk of 100 GiB or more.
 - **Hardening:** the SCAP playbook runs in the installer chroot, so some service-state tasks may report errors. See `/root/ks-post.log`.
-- **IPv4 forwarding:** CIS turns it off and `first-boot.yml` turns it back on, so expect that one rule to fail a scan.
-- **First boot:** `systemctl status first-boot-ansible` and `journalctl -u first-boot-ansible -o cat`. It also deletes the installer's copies of the kickstart in `/root`.
+- **IPv4 forwarding:** CIS turns it off and `first_boot.yml` turns it back on, so expect that one rule to fail a scan.
+- **First boot:** `systemctl status first_boot-ansible` and `journalctl -u first_boot-ansible -o cat`. It also deletes the installer's copies of the kickstart in `/root`.

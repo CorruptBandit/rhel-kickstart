@@ -79,7 +79,7 @@ ConditionPathExists=!/var/lib/first-boot-ansible.done
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/ansible-pull -U ${playbook_repo} -C ${playbook_branch} -d /var/lib/first-boot-ansible first-boot.yml
+ExecStart=/usr/bin/ansible-pull -U ${playbook_repo} -C ${playbook_branch} -d /var/lib/first-boot-ansible first_boot.yml
 ExecStartPost=/usr/bin/touch /var/lib/first-boot-ansible.done
 
 [Install]
