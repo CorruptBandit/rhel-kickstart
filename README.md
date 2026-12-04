@@ -1,6 +1,6 @@
 # rhel10-kickstart
 
-Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** hardening via the shipped Ansible playbook, then a one-shot `ansible-pull` on first boot (re-enables IPv4 forwarding).
+Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** hardening via `oscap` remediation, then a one-shot `ansible-pull` on first boot (re-enables IPv4 forwarding).
 
 | File | Purpose |
 |---|---|
@@ -14,11 +14,18 @@ Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** ha
 curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main/scripts/render_ks.sh | bash
 ```
 
-It prompts on the terminal for the admin user and password (hashed locally, never stored in plain text), SSH key, hostname, Red Hat org ID and activation key, SCAP profile, and the first-boot playbook repo and branch. It writes `ks.cfg` (mode 600) in the current directory. Press Enter to accept a default. Type `none` to skip the hostname or the first-boot playbook, and leave the org ID blank to skip registration.
+It prompts on the terminal and writes `ks.cfg` (mode 600) in the current directory.
 
-Read the script before piping it to bash. It reads input from your terminal and writes one local file. A clone also works: `./scripts/render_ks.sh`.
+**Leave any password blank and it generates a strong one for you**, then writes the plaintext to `ks_credentials.txt` (mode 600, git-ignored). Save those to your password manager and delete the file. Passwords are hashed locally; no plaintext ever reaches `ks.cfg`.
 
-Any `KS_*` variable already set in the environment is used without prompting (for example `KS_ADMIN_USERNAME`, `KS_RHSM_ORG`). `KS_OUT` sets the output path, and `KS_LANG`, `KS_KEYBOARD` and `KS_TIMEZONE` override the en_GB defaults.
+- Admin and root passwords: 24 characters, mixed case, digits and symbols, hashed with SHA-512 crypt.
+- Boot loader password: 28 alphanumeric characters, hashed as GRUB PBKDF2-SHA512. Alphanumeric because GRUB's prompt uses a US keyboard layout, where symbol keys sit elsewhere.
+
+Press Enter to accept a shown default. Type `none` to lock root, skip the boot loader password, skip the hostname, or skip the first-boot playbook. Leave the org ID blank to skip registration.
+
+Read the script before piping it to bash. It reads your terminal and writes two local files. A clone works the same way: `./scripts/render_ks.sh`.
+
+Any `KS_*` variable already set in the environment is used without prompting, which is how you script it. `KS_OUT` and `KS_CREDS` set the output paths, and `KS_JOURNAL_UPLOAD_URL`, `KS_LANG`, `KS_KEYBOARD` and `KS_TIMEZONE` override their defaults.
 
 ### Template variables
 
@@ -29,7 +36,10 @@ Any `KS_*` variable already set in the environment is used without prompting (fo
 | `hostname` | `homelab.home.arpa` | left to DHCP |
 | `rhsm_org`, `rhsm_activation_key` | | no registration, no Insights |
 | `install_disk` | | auto-detect (see Notes) |
-| `scap_profile` | `cis_server_l1` | |
+| `root_password_hash` | | root locked (CIS single-user-mode rule fails) |
+| `grub_password_hash` | | no boot loader password (CIS rule fails) |
+| `journal_upload_url` | `http://127.0.0.1:19532` | `systemd-journal-upload` not configured (CIS rule fails) |
+| `scap_profile` | `cis_server_l1` (short name or full `xccdf_...` ID) | |
 | `playbook_repo`, `playbook_branch` | this repo, `main` | no first-boot unit |
 | `lang`, `keyboard`, `timezone` | `en_GB.UTF-8`, `--vckeymap=uk --xlayouts='gb'`, `Europe/London` | |
 
@@ -60,6 +70,18 @@ Pass the template variables to `templatefile()`:
 - **Install source:** with RHSM values set, packages come from the Red Hat CDN. Without them you need the full DVD ISO.
 - **Which disk:** only one disk is ever used, and every other disk is ignored, so extra drives (HDDs, a NAS array) are left untouched. By default a `%pre` script picks the only non-USB disk, or failing that the only SSD (non-rotational). If it cannot decide, such as with two SSDs, the install stops with a message instead of guessing. Set `install_disk` to override, e.g. `/dev/disk/by-id/ata-...` (`ls -l /dev/disk/by-id` on the target; by-id names survive the `sda`/`sdb` order changing).
 - **Disk layout:** single-disk LVM by percentage, with separate mounts for CIS Level 1 (`/home`, `/var`, `/var/log`, `/var/log/audit`, `/tmp`, `/var/tmp`) and about 6% left unallocated. XFS can't shrink, so grow later with `lvextend -r`. Use a disk of 100 GiB or more.
-- **Hardening:** the SCAP playbook runs in the installer chroot, so some service-state tasks may report errors. See `/root/ks_post.log`.
-- **IPv4 forwarding:** CIS turns it off and `first_boot.yaml` turns it back on, so expect that one rule to fail a scan.
+- **Hardening** runs once in `%post`, the native RHEL 10 way: `oscap xccdf eval --remediate` against `/usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml`. RHEL 10 removed the installer's OSCAP addon, and the SSG *Ansible* playbooks need running services that the installer chroot does not have, so the bash remediation is the one that works here. Afterwards read `/root/scap_report.html` (and `/root/ks_post.log` for the exit code; 2 just means some rules still fail). Re-scan any time with:
+
+  ```bash
+  oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_cis_server_l1 \
+    --report scan.html /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml
+  ```
+- **Deliberate deviations** live in `first_boot.yaml`, never in the kickstart, so the kickstart stays a clean CIS baseline for other machines. It enables IPv4 forwarding for libvirt and containers, and unmasks Bluetooth. Changing `ip_forward` resets every other `net.ipv4.conf.*` value to its kernel default, so the playbook removes the CIS drop-in that pins it off and writes its own as `00-ip-forward.conf` - applied first in sysctl.d order, the reset happens before the hardening values land rather than after. It then asserts forwarding is on and `accept_redirects` is still 0.
+- **Known exception: `no_invalid_shell_accounts_unlocked`.** Fails on a clean build; it is an upstream content bug, not a misconfiguration. The OVAL check builds a valid-shells list (`/bin/sh`, `/bin/bash`, `/usr/bin/sh`, `/usr/bin/bash`) and then flags the admin account whose shell is `/bin/bash` - a value in its own list. Setting the shell to `/usr/bin/bash` does not help. It is a known false positive on systems with interactive users, tied to the admin account being the **last line of `/etc/passwd`** - which is exactly where the kickstart's `user` line puts it. Confirmed against `scap-security-guide-0.1.80` (RHEL 10.2); the fix is in **0.1.82**, so this should clear once the content version moves:
+  - Ubuntu Security Guide bug #2143095, "false positive on systems with interactive users": https://bugs.launchpad.net/usg
+  - ComplianceAsCode v0.1.82: "Fix no_invalid_shell_accounts_unlocked for unlocked user in last line of /etc/passwd (#14751)"
+  - ComplianceAsCode PR #15140 (Sep 2026), still fixing the last-line regex: https://github.com/ComplianceAsCode/content/pull/15140
+
+  Record `rpm -q scap-security-guide` with each scan. Note PR #15140 was still fixing the last-line regex in September 2026, so verify rather than assume a newer version clears it. SSG ships no automated fix and warns that auto-remediation "could be highly disruptive"; satisfying it would mean locking the admin account, which breaks sudo. To reproduce: scan with `--oval-results`, then read the `tested_variable` entries for `oval:ssg-test_no_invalid_shell_accounts_unlocked_no_invalid_shell_accounts:tst:1`.
+- **Remote logging:** `journal_upload_url` defaults to `http://127.0.0.1:19532`, meaning a receiver container on this host. Point it at another machine for real off-host logging, or at `http://10.0.2.2:19532` to reach your workstation from a QEMU user-mode VM. With it set, the kickstart installs `systemd-journal-remote`, points `systemd-journal-upload` at that URL and enables it. The receiver must be another host or a container: this host's own `systemd-journal-remote.socket` stays masked, which is what the neighbouring CIS rule wants, so both pass. For testing, `scripts/journal_receiver.py` is a throwaway receiver you can run on your workstation (`python3 scripts/journal_receiver.py`); from a QEMU user-mode VM reach it at `http://10.0.2.2:19532`. It only appends the raw stream to a file - use `systemd-journal-remote` for anything real.
 - **First boot:** retries every 30s for about 10 minutes if the network or repo is not ready, then waits for the next boot (it keeps trying until it succeeds once). `systemctl status first_boot_ansible` and `journalctl -u first_boot_ansible -o cat`. It also deletes the installer's copies of the kickstart in `/root`.

@@ -1,6 +1,6 @@
 ---
 # Run by ansible-pull on first boot, after the kickstart has applied CIS hardening.
-# This is where deliberate deviations from the benchmark live.
+# Deliberate, documented deviations from the benchmark live here - nowhere else.
 - name: First boot
   hosts: localhost
   connection: local
@@ -14,26 +14,33 @@
         - /root/original-ks.cfg
         - /root/anaconda-ks.cfg
 
-    - name: Enable IPv4 forwarding (needed by libvirt and containers)
+    # Changing ip_forward resets every other net.ipv4.conf.* value to its kernel default,
+    # so it has to be applied BEFORE the hardening drop-ins, not after. sysctl.d is read in
+    # filename order, hence 00-, and the CIS drop-in has to go or it would win on order.
+    - name: Find the CIS drop-ins that pin IPv4 forwarding off
+      ansible.builtin.find:
+        paths: /etc/sysctl.d
+        patterns: "*ip_forward*.conf"
+      register: cis_forward_files
+
+    - name: Remove them (libvirt and containers need forwarding)
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ cis_forward_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Enable IPv4 forwarding, first in sysctl.d order
       ansible.builtin.copy:
-        dest: /etc/sysctl.d/99-zz-ip-forward.conf
+        dest: /etc/sysctl.d/00-ip-forward.conf
         content: "net.ipv4.ip_forward = 1\n"
         owner: root
         group: root
         mode: "0644"
 
-    # Writing ip_forward resets every net.ipv4.conf.* parameter to its kernel default
-    # (see ip-sysctl: "its change resets all configuration parameters to their default state").
-    # This drop-in must sort last to win on ip_forward, so re-apply the SSG drop-ins afterwards.
-    - name: Apply sysctl, then re-apply the hardening drop-ins
-      ansible.builtin.shell: |
-        set -eu
-        sysctl --system >/dev/null
-        for f in /etc/sysctl.d/net_*.conf; do
-          [ -e "$f" ] || continue
-          case "$f" in *ip_forward*) continue ;; esac
-          sysctl -q -p "$f"
-        done
+    - name: Apply sysctl settings
+      ansible.builtin.command: sysctl --system
       changed_when: false
 
     - name: Re-enable Bluetooth (masked by the CIS remediation)
@@ -44,9 +51,8 @@
         state: started
       failed_when: false
 
-    - name: Check the deliberate deviation took and the hardening survived it
-      ansible.builtin.shell: |
-        sysctl -n net.ipv4.ip_forward net.ipv4.conf.all.accept_redirects | tr '\n' ' '
-      register: sysctl_check
+    - name: Confirm forwarding is on and the hardened redirect setting survived it
+      ansible.builtin.command: sysctl -n net.ipv4.ip_forward net.ipv4.conf.all.accept_redirects
+      register: sysctl_state
       changed_when: false
-      failed_when: sysctl_check.stdout.split() != ['1', '0']
+      failed_when: sysctl_state.stdout_lines != ["1", "0"]
