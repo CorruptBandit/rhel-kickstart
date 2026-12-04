@@ -147,7 +147,9 @@ if [ "${KS_GRUB_PASSWORD_HASH+set}" != set ]; then
   unset pw
 fi
 
-ask KS_ADMIN_SSH_PUBKEY "SSH public key, or path to a .pub file (blank to skip)"
+ssh_pubkey_default=""
+[ -f "$HOME/.ssh/id_ed25519.pub" ] && ssh_pubkey_default="~/.ssh/id_ed25519.pub"
+ask KS_ADMIN_SSH_PUBKEY "SSH public key, or path to a .pub file (blank to skip)" "$ssh_pubkey_default"
 if [ -f "${KS_ADMIN_SSH_PUBKEY/#\~/$HOME}" ]; then
   export KS_ADMIN_SSH_PUBKEY="$(head -n1 "${KS_ADMIN_SSH_PUBKEY/#\~/$HOME}")"
 fi
