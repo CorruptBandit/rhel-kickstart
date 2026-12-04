@@ -1,4 +1,4 @@
-# rhel10-kickstart
+# rhel-kickstart
 
 Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** hardening via `oscap` remediation, then a one-shot `ansible-pull` on first boot (re-enables IPv4 forwarding).
 
@@ -11,7 +11,7 @@ Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** ha
 ## Render a kickstart
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main/scripts/render_ks.sh | bash
+curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel-kickstart/main/scripts/render_ks.sh | bash
 ```
 
 It prompts on the terminal and writes `ks.cfg` (mode 600) in the current directory.
@@ -23,7 +23,7 @@ It prompts on the terminal and writes `ks.cfg` (mode 600) in the current directo
 
 Press Enter to accept a shown default. Type `none` to lock root, skip the boot loader password, skip the hostname, or skip the first-boot playbook. Leave the org ID blank to skip registration.
 
-Read the script before piping it to bash. It reads your terminal and writes two local files. A clone works the same way: `./scripts/render_ks.sh`.
+Read the script before piping it to bash. It reads your terminal and writes two local files. A clone works the same way: `./scripts/render_ks.sh`. If you are working on a branch other than `main`, point it at that branch first: `export KS_REPO_RAW=https://raw.githubusercontent.com/CorruptBandit/rhel-kickstart/<branch>`.
 
 Any `KS_*` variable already set in the environment is used without prompting, which is how you script it. `KS_OUT` and `KS_CREDS` set the output paths, and `KS_JOURNAL_UPLOAD_URL`, `KS_LANG`, `KS_KEYBOARD` and `KS_TIMEZONE` override their defaults.
 
