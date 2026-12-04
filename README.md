@@ -1,4 +1,4 @@
-# rhel10-kickstart
+# rhel-kickstart
 
 Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** hardening via `oscap` remediation, then a one-shot `ansible-pull` on first boot (re-enables IPv4 forwarding).
 
@@ -11,7 +11,7 @@ Unattended RHEL 10 install: en_GB, Red Hat registration, SCAP **CIS Level 1** ha
 ## Render a kickstart
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main/scripts/render_ks.sh | bash
+curl -fsSL https://raw.githubusercontent.com/CorruptBandit/rhel-kickstart/main/scripts/render_ks.sh | bash
 ```
 
 It prompts on the terminal and writes `ks.cfg` (mode 600) in the current directory.
@@ -23,7 +23,7 @@ It prompts on the terminal and writes `ks.cfg` (mode 600) in the current directo
 
 Press Enter to accept a shown default. Type `none` to lock root, skip the boot loader password, skip the hostname, or skip the first-boot playbook. Leave the org ID blank to skip registration.
 
-Read the script before piping it to bash. It reads your terminal and writes two local files. A clone works the same way: `./scripts/render_ks.sh`.
+Read the script before piping it to bash. It reads your terminal and writes two local files. A clone works the same way: `./scripts/render_ks.sh`. If you are working on a branch other than `main`, point it at that branch first: `export KS_REPO_RAW=https://raw.githubusercontent.com/CorruptBandit/rhel-kickstart/<branch>`.
 
 Any `KS_*` variable already set in the environment is used without prompting, which is how you script it. `KS_OUT` and `KS_CREDS` set the output paths, and `KS_JOURNAL_UPLOAD_URL`, `KS_LANG`, `KS_KEYBOARD` and `KS_TIMEZONE` override their defaults.
 
@@ -76,7 +76,7 @@ Pass the template variables to `templatefile()`:
   oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_cis_server_l1 \
     --report scan.html /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml
   ```
-- **Deliberate deviations** live in `first_boot.yaml`, never in the kickstart, so the kickstart stays a clean CIS baseline for other machines. It enables IPv4 forwarding for libvirt and containers, and unmasks Bluetooth. Changing `ip_forward` resets every other `net.ipv4.conf.*` value to its kernel default, so the playbook removes the CIS drop-in that pins it off and writes its own as `00-ip-forward.conf` - applied first in sysctl.d order, the reset happens before the hardening values land rather than after. It then asserts forwarding is on and `accept_redirects` is still 0.
+- **Deliberate deviations** live in `first_boot.yaml`, never in the kickstart, so the kickstart stays a clean CIS baseline for other machines. It enables IPv4 forwarding for libvirt and containers, and unmasks Bluetooth. Two traps are handled there: `net.ipv4.ip_forward` and `net.ipv4.conf.all.forwarding` are the same kernel knob and the remediation writes the latter, so the playbook matches drop-ins by content rather than by file name; and writing that knob resets every `net.ipv4.conf.*` value to its kernel default, so the playbook's own drop-in is `00-ip-forward.conf` - applied first, with the hardening values landing on top of the reset instead of being wiped by it. IPv6 forwarding is left off. The last task asserts forwarding is on and `accept_redirects` is still 0, so a regression fails loudly rather than silently.
 - **Known exception: `no_invalid_shell_accounts_unlocked`.** Fails on a clean build; it is an upstream content bug, not a misconfiguration. The OVAL check builds a valid-shells list (`/bin/sh`, `/bin/bash`, `/usr/bin/sh`, `/usr/bin/bash`) and then flags the admin account whose shell is `/bin/bash` - a value in its own list. Setting the shell to `/usr/bin/bash` does not help. It is a known false positive on systems with interactive users, tied to the admin account being the **last line of `/etc/passwd`** - which is exactly where the kickstart's `user` line puts it. Confirmed against `scap-security-guide-0.1.80` (RHEL 10.2); the fix is in **0.1.82**, so this should clear once the content version moves:
   - Ubuntu Security Guide bug #2143095, "false positive on systems with interactive users": https://bugs.launchpad.net/usg
   - ComplianceAsCode v0.1.82: "Fix no_invalid_shell_accounts_unlocked for unlocked user in last line of /etc/passwd (#14751)"
@@ -84,4 +84,4 @@ Pass the template variables to `templatefile()`:
 
   Record `rpm -q scap-security-guide` with each scan. Note PR #15140 was still fixing the last-line regex in September 2026, so verify rather than assume a newer version clears it. SSG ships no automated fix and warns that auto-remediation "could be highly disruptive"; satisfying it would mean locking the admin account, which breaks sudo. To reproduce: scan with `--oval-results`, then read the `tested_variable` entries for `oval:ssg-test_no_invalid_shell_accounts_unlocked_no_invalid_shell_accounts:tst:1`.
 - **Remote logging:** `journal_upload_url` defaults to `http://127.0.0.1:19532`, meaning a receiver container on this host. Point it at another machine for real off-host logging, or at `http://10.0.2.2:19532` to reach your workstation from a QEMU user-mode VM. With it set, the kickstart installs `systemd-journal-remote`, points `systemd-journal-upload` at that URL and enables it. The receiver must be another host or a container: this host's own `systemd-journal-remote.socket` stays masked, which is what the neighbouring CIS rule wants, so both pass. For testing, `scripts/journal_receiver.py` is a throwaway receiver you can run on your workstation (`python3 scripts/journal_receiver.py`); from a QEMU user-mode VM reach it at `http://10.0.2.2:19532`. It only appends the raw stream to a file - use `systemd-journal-remote` for anything real.
-- **First boot:** retries every 30s for about 10 minutes if the network or repo is not ready, then waits for the next boot (it keeps trying until it succeeds once). `systemctl status first_boot_ansible` and `journalctl -u first_boot_ansible -o cat`. It also deletes the installer's copies of the kickstart in `/root`.
+- **First boot:** retries every 30s for about 10 minutes if the network or repo is not ready, then waits for the next boot (it keeps trying until it succeeds once). `systemctl status first-boot` and `journalctl -u first-boot -o cat`. It also deletes the installer's copies of the kickstart in `/root`.

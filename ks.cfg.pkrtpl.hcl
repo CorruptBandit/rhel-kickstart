@@ -128,12 +128,12 @@ echo "oscap exit $? (0 = all rules pass, 2 = some rules still fail; see /root/sc
 
 %{ if playbook_repo != "" ~}
 # 3. First boot: ansible-pull once, after the network is up
-cat > /etc/systemd/system/first_boot_ansible.service <<'EOF'
+cat > /etc/systemd/system/first-boot.service <<'EOF'
 [Unit]
-Description=First boot ansible-pull
+Description=First boot configuration (ansible-pull, runs once)
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=!/var/lib/first_boot_ansible.done
+ConditionPathExists=!/var/lib/first-boot.done
 # Retry every 30s for ~10 min (network-online does not guarantee DNS/GitHub is reachable)
 StartLimitIntervalSec=1h
 StartLimitBurst=20
@@ -142,12 +142,12 @@ StartLimitBurst=20
 Type=oneshot
 Restart=on-failure
 RestartSec=30
-ExecStart=/usr/bin/ansible-pull -U ${playbook_repo} -C ${playbook_branch} -d /var/lib/first_boot_ansible first_boot.yaml
-ExecStartPost=/usr/bin/touch /var/lib/first_boot_ansible.done
+ExecStart=/usr/bin/ansible-pull -U ${playbook_repo} -C ${playbook_branch} -d /var/lib/first-boot first_boot.yaml
+ExecStartPost=/usr/bin/touch /var/lib/first-boot.done
 
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl enable first_boot_ansible.service
+systemctl enable first-boot.service
 %{ endif ~}
 %end
