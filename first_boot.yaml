@@ -1,5 +1,6 @@
 ---
-# Run by ansible-pull on first boot, after SCAP hardening.
+# Run by ansible-pull on first boot, after the kickstart has applied CIS hardening.
+# This is where deliberate deviations from the benchmark live.
 - name: First boot
   hosts: localhost
   connection: local
@@ -13,7 +14,7 @@
         - /root/original-ks.cfg
         - /root/anaconda-ks.cfg
 
-    - name: Persist net.ipv4.ip_forward=1 (sorts after the hardening drop-ins)
+    - name: Enable IPv4 forwarding (needed by libvirt and containers)
       ansible.builtin.copy:
         dest: /etc/sysctl.d/99-zz-ip-forward.conf
         content: "net.ipv4.ip_forward = 1\n"
@@ -21,12 +22,31 @@
         group: root
         mode: "0644"
 
-    - name: Re-apply all sysctl config, as boot would
-      ansible.builtin.command: sysctl --system
+    # Writing ip_forward resets every net.ipv4.conf.* parameter to its kernel default
+    # (see ip-sysctl: "its change resets all configuration parameters to their default state").
+    # This drop-in must sort last to win on ip_forward, so re-apply the SSG drop-ins afterwards.
+    - name: Apply sysctl, then re-apply the hardening drop-ins
+      ansible.builtin.shell: |
+        set -eu
+        sysctl --system >/dev/null
+        for f in /etc/sysctl.d/net_*.conf; do
+          [ -e "$f" ] || continue
+          case "$f" in *ip_forward*) continue ;; esac
+          sysctl -q -p "$f"
+        done
       changed_when: false
 
-    - name: Fail if forwarding is still off
-      ansible.builtin.command: sysctl -n net.ipv4.ip_forward
-      register: fwd
+    - name: Re-enable Bluetooth (masked by the CIS remediation)
+      ansible.builtin.systemd_service:
+        name: bluetooth.service
+        masked: false
+        enabled: true
+        state: started
+      failed_when: false
+
+    - name: Check the deliberate deviation took and the hardening survived it
+      ansible.builtin.shell: |
+        sysctl -n net.ipv4.ip_forward net.ipv4.conf.all.accept_redirects | tr '\n' ' '
+      register: sysctl_check
       changed_when: false
-      failed_when: fwd.stdout | trim != "1"
+      failed_when: sysctl_check.stdout.split() != ['1', '0']

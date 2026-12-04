@@ -54,6 +54,7 @@ services --enabled=sshd,chronyd
 # Install onto exactly one disk and ignore all others (the HDDs keep their data).
 # install_disk wins if set; otherwise use the only non-USB disk, or else the only SSD.
 disk="${install_disk}"
+echo "%pre: disks seen:" >&2; lsblk -d -o NAME,SIZE,ROTA,TRAN,TYPE >&2
 if [ -z "$disk" ]; then
   all=0; ssd=0
   while read -r line; do
@@ -67,6 +68,7 @@ if [ -z "$disk" ]; then
   else echo "Cannot pick the install disk ($all disks, $ssd SSDs): set install_disk" >&2; exit 1
   fi
 fi
+echo "%pre: install disk: $disk" >&2
 echo "ignoredisk --only-use=$disk" > /tmp/disk.ks
 %end
 
