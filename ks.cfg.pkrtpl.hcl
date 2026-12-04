@@ -28,6 +28,9 @@ sshkey --username=${admin_username} "${admin_ssh_pubkey}"
 rhsm --organization="${rhsm_org}" --activation-key="${rhsm_activation_key}" --connect-to-insights
 %{ endif ~}
 
+# Target disk, chosen by the %pre script below so the other disks are never touched
+%include /tmp/disk.ks
+
 # Separate mounts so the partition rules in CIS/STIG profiles can pass
 zerombr
 clearpart --all --initlabel
@@ -47,6 +50,26 @@ logvol /var/tmp           --vgname=vg0 --name=var_tmp    --fstype=xfs  --percent
 
 services --enabled=sshd,chronyd
 
+%pre --interpreter=/bin/bash --erroronfail
+# Install onto exactly one disk and ignore all others (the HDDs keep their data).
+# install_disk wins if set; otherwise use the only non-USB disk, or else the only SSD.
+disk="${install_disk}"
+if [ -z "$disk" ]; then
+  all=0; ssd=0
+  while read -r line; do
+    eval "$line"
+    [ "$TYPE" = disk ] && [ "$TRAN" != usb ] || continue
+    all=$((all+1)); any=$(basename "$NAME")
+    if [ "$ROTA" = 0 ]; then ssd=$((ssd+1)); fast=$(basename "$NAME"); fi
+  done < <(lsblk -dnpP -o NAME,ROTA,TRAN,TYPE)
+  if [ "$all" -eq 1 ]; then disk="$any"
+  elif [ "$ssd" -eq 1 ]; then disk="$fast"
+  else echo "Cannot pick the install disk ($all disks, $ssd SSDs): set install_disk" >&2; exit 1
+  fi
+fi
+echo "ignoredisk --only-use=$disk" > /tmp/disk.ks
+%end
+
 %packages
 @^minimal-environment
 ansible-core
@@ -55,7 +78,7 @@ scap-security-guide
 git-core
 %end
 
-%post --log=/root/ks-post.log
+%post --log=/root/ks_post.log
 %{ if rhsm_org != "" && hostname != "" ~}
 # Insights stored the pre-hostname name at registration; set the real one
 insights-client --display-name "${hostname}" || echo "could not set Insights display name"
@@ -70,21 +93,26 @@ ANSIBLE_COLLECTIONS_PATH=/usr/share/rhc-worker-playbook/ansible/collections/ansi
 
 %{ if playbook_repo != "" ~}
 # 2. First boot: ansible-pull once, after the network is up
-cat > /etc/systemd/system/first-boot-ansible.service <<'EOF'
+cat > /etc/systemd/system/first_boot_ansible.service <<'EOF'
 [Unit]
 Description=First boot ansible-pull
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=!/var/lib/first-boot-ansible.done
+ConditionPathExists=!/var/lib/first_boot_ansible.done
+# Retry every 30s for ~10 min (network-online does not guarantee DNS/GitHub is reachable)
+StartLimitIntervalSec=1h
+StartLimitBurst=20
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/ansible-pull -U ${playbook_repo} -C ${playbook_branch} -d /var/lib/first-boot-ansible first_boot.yml
-ExecStartPost=/usr/bin/touch /var/lib/first-boot-ansible.done
+Restart=on-failure
+RestartSec=30
+ExecStart=/usr/bin/ansible-pull -U ${playbook_repo} -C ${playbook_branch} -d /var/lib/first_boot_ansible first_boot.yaml
+ExecStartPost=/usr/bin/touch /var/lib/first_boot_ansible.done
 
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl enable first-boot-ansible.service
+systemctl enable first_boot_ansible.service
 %{ endif ~}
 %end
