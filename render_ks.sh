@@ -4,7 +4,7 @@
 # ks_credentials.txt.  Run from a clone, or:  curl -fsSL <raw-url>/scripts/render_ks.sh | bash
 set -euo pipefail
 
-REPO_RAW="${KS_REPO_RAW:-https://raw.githubusercontent.com/CorruptBandit/rhel10-kickstart/main}"
+REPO_RAW="${KS_REPO_RAW:-https://raw.githubusercontent.com/CorruptBandit/rhel-kickstart/main}"
 OUT="${KS_OUT:-ks.cfg}"
 CREDS="${KS_CREDS:-ks_credentials.txt}"
 
@@ -78,6 +78,22 @@ print("grub.pbkdf2.sha512.10000.%s.%s" % (binascii.hexlify(salt).decode().upper(
 '
 }
 
+# Fetched before prompting, so a wrong repo or branch fails before you type anything
+# Use the local template when run from a clone, otherwise fetch it
+here=""
+[ -n "${BASH_SOURCE[0]:-}" ] && here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [ -n "$here" ] && [ -f "$here/ks.cfg.pkrtpl.hcl" ]; then
+  tpl="$(cat "$here/ks.cfg.pkrtpl.hcl")"
+else
+  tpl="$(curl -fsSL "$REPO_RAW/ks.cfg.pkrtpl.hcl")" || {
+    echo "Could not fetch $REPO_RAW/ks.cfg.pkrtpl.hcl" >&2
+    echo "If your repo or branch differs, set KS_REPO_RAW to the raw URL of the directory holding ks.cfg.pkrtpl.hcl, e.g." >&2
+    echo "  export KS_REPO_RAW=https://raw.githubusercontent.com/<owner>/<repo>/<branch>" >&2
+    exit 1
+  }
+fi
+
+
 generated=""
 note() { generated="$generated$1"$'\n'; }
 
@@ -130,7 +146,7 @@ else
 fi
 ask KS_INSTALL_DISK "Install disk, e.g. /dev/disk/by-id/ata-... (blank = auto-detect)"
 ask KS_SCAP_PROFILE "SCAP profile" cis_server_l1
-ask KS_PLAYBOOK_REPO "first-boot playbook repo ('none' to skip)" "https://github.com/CorruptBandit/rhel10-kickstart.git"
+ask KS_PLAYBOOK_REPO "first-boot playbook repo ('none' to skip)" "https://github.com/CorruptBandit/rhel-kickstart.git"
 ask KS_PLAYBOOK_BRANCH "Playbook branch" main
 for v in KS_HOSTNAME KS_PLAYBOOK_REPO; do [ "${!v}" = none ] && export "$v="; done
 
@@ -143,15 +159,6 @@ export KS_TIMEZONE="${KS_TIMEZONE:-Europe/London}"
 export KS_JOURNAL_UPLOAD_URL="${KS_JOURNAL_UPLOAD_URL-http://127.0.0.1:19532}"
 
 [ -n "$KS_ADMIN_USERNAME" ] && [ -n "$KS_ADMIN_PASSWORD_HASH" ] || { echo "Username and password are required" >&2; exit 1; }
-
-# Use the local template when run from a clone, otherwise fetch it
-here=""
-[ -n "${BASH_SOURCE[0]:-}" ] && here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [ -n "$here" ] && [ -f "$here/ks.cfg.pkrtpl.hcl" ]; then
-  tpl="$(cat "$here/ks.cfg.pkrtpl.hcl")"
-else
-  tpl="$(curl -fsSL "$REPO_RAW/ks.cfg.pkrtpl.hcl")"
-fi
 
 # Minimal renderer for the two things the template uses:
 #   ${name}                                      -> $KS_NAME
