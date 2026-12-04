@@ -14,27 +14,36 @@
         - /root/original-ks.cfg
         - /root/anaconda-ks.cfg
 
-    # Changing ip_forward resets every other net.ipv4.conf.* value to its kernel default,
-    # so it has to be applied BEFORE the hardening drop-ins, not after. sysctl.d is read in
-    # filename order, hence 00-, and the CIS drop-in has to go or it would win on order.
-    - name: Find the CIS drop-ins that pin IPv4 forwarding off
+    # net.ipv4.ip_forward and net.ipv4.conf.all.forwarding are the same kernel knob, and the
+    # remediation writes the latter, so match on content rather than on file names. Writing
+    # this knob resets every net.ipv4.conf.* value to its kernel default, which is why our
+    # drop-in has to be applied FIRST - the hardening values then land on top of the reset.
+    - name: Find CIS drop-ins that disable IPv4 forwarding
       ansible.builtin.find:
         paths: /etc/sysctl.d
-        patterns: "*ip_forward*.conf"
-      register: cis_forward_files
+        patterns: "*.conf"
+        excludes: "00-ip-forward.conf"
+        contains: '^\s*net\.ipv4\.(ip_forward|conf\.(all|default)\.forwarding)\s*='
+      register: ipv4_forwarding_drop_ins
 
-    - name: Remove them (libvirt and containers need forwarding)
+    - name: Remove them (libvirt and containers need IPv4 routing)
       ansible.builtin.file:
         path: "{{ item.path }}"
         state: absent
-      loop: "{{ cis_forward_files.files }}"
+      loop: "{{ ipv4_forwarding_drop_ins.files }}"
       loop_control:
         label: "{{ item.path }}"
 
     - name: Enable IPv4 forwarding, first in sysctl.d order
       ansible.builtin.copy:
         dest: /etc/sysctl.d/00-ip-forward.conf
-        content: "net.ipv4.ip_forward = 1\n"
+        content: |
+          # Deliberate deviation from CIS: libvirt and containers need IPv4 routing.
+          # Sorted first so the parameter reset this triggers happens before the
+          # hardening drop-ins apply. IPv6 forwarding is left off, as CIS wants.
+          net.ipv4.ip_forward = 1
+          net.ipv4.conf.all.forwarding = 1
+          net.ipv4.conf.default.forwarding = 1
         owner: root
         group: root
         mode: "0644"
