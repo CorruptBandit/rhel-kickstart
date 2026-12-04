@@ -22,12 +22,13 @@ ask() {
   export "$name=${reply:-$def}"
 }
 
-# ask_secret VAR "Prompt" -> echoes the typed value, empty if the user just pressed Enter
+# ask_secret "Prompt" [noconfirm] -> echoes the typed value, empty if the user just pressed Enter
 ask_secret() {
-  local prompt="$1" a b
+  local prompt="$1" noconfirm="${2:-}" a b
   while :; do
     printf '%s: ' "$prompt" >/dev/tty; IFS= read -rs a </dev/tty; printf '\n' >/dev/tty
     [ -z "$a" ] && { printf '%s' ""; return; }
+    [ -n "$noconfirm" ] && { printf '%s' "$a"; return; }
     printf 'Confirm: ' >/dev/tty; IFS= read -rs b </dev/tty; printf '\n' >/dev/tty
     [ "$a" = "$b" ] && { printf '%s' "$a"; return; }
     echo "They do not match, try again." >/dev/tty
@@ -94,6 +95,19 @@ else
 fi
 
 
+# The playbook lives in this same repo, so default it to wherever the template came from:
+# the git clone when run from one, otherwise parsed out of KS_REPO_RAW.
+default_repo="https://github.com/CorruptBandit/rhel-kickstart.git"
+default_branch="main"
+if [[ "$REPO_RAW" =~ ^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(.+)$ ]]; then
+  default_repo="https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}.git"
+  default_branch="${BASH_REMATCH[3]}"
+fi
+if [ -n "$here" ] && git -C "$here" rev-parse --git-dir >/dev/null 2>&1; then
+  u="$(git -C "$here" remote get-url origin 2>/dev/null)" && [ -n "$u" ] && default_repo="$u"
+  b="$(git -C "$here" symbolic-ref --short -q HEAD 2>/dev/null)" && [ -n "$b" ] && default_branch="$b"
+fi
+
 generated=""
 note() { generated="$generated$1"$'\n'; }
 
@@ -140,14 +154,14 @@ fi
 ask KS_HOSTNAME "Hostname ('none' = from DHCP)" homelab.home.arpa
 ask KS_RHSM_ORG "Red Hat org ID (blank to skip registration)"
 if [ -n "${KS_RHSM_ORG:-}" ]; then
-  [ "${KS_RHSM_ACTIVATION_KEY+set}" = set ] || export KS_RHSM_ACTIVATION_KEY="$(ask_secret 'Red Hat activation key')"
+  [ "${KS_RHSM_ACTIVATION_KEY+set}" = set ] || export KS_RHSM_ACTIVATION_KEY="$(ask_secret 'Red Hat activation key' noconfirm)"
 else
   export KS_RHSM_ACTIVATION_KEY=""
 fi
 ask KS_INSTALL_DISK "Install disk, e.g. /dev/disk/by-id/ata-... (blank = auto-detect)"
 ask KS_SCAP_PROFILE "SCAP profile" cis_server_l1
-ask KS_PLAYBOOK_REPO "first-boot playbook repo ('none' to skip)" "https://github.com/CorruptBandit/rhel-kickstart.git"
-ask KS_PLAYBOOK_BRANCH "Playbook branch" main
+ask KS_PLAYBOOK_REPO "first-boot playbook repo ('none' to skip)" "$default_repo"
+ask KS_PLAYBOOK_BRANCH "Playbook branch" "$default_branch"
 for v in KS_HOSTNAME KS_PLAYBOOK_REPO; do [ "${!v}" = none ] && export "$v="; done
 
 # Not prompted; override through the environment if you need to
