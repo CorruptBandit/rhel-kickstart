@@ -65,3 +65,9 @@
       register: sysctl_state
       changed_when: false
       failed_when: sysctl_state.stdout_lines != ["1", "0"]
+
+    - name: Stop and disable systemd-journal-upload
+      ansible.builtin.systemd_service:
+        name: systemd-journal-upload.service
+        state: stopped
+        enabled: false
