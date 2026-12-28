@@ -1,0 +1,90 @@
+---
+# Run by ansible-pull on first boot, after the kickstart has applied CIS hardening.
+# Deliberate, documented deviations from the benchmark live here - nowhere else.
+- name: First boot
+  hosts: localhost
+  connection: local
+  become: true
+  tasks:
+    # kickstart-scrub.service, installed by the kickstart, already does this on every boot without
+    # needing the network; this is the second pair of hands.
+    - name: Remove installer copies of the kickstart (they contain secrets)
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /root/original-ks.cfg
+        - /root/anaconda-ks.cfg
+
+    # net.ipv4.ip_forward and net.ipv4.conf.all.forwarding are the same kernel knob, and the
+    # remediation writes the latter, so match on content rather than on file names. Writing
+    # this knob resets every net.ipv4.conf.* value to its kernel default, which is why our
+    # drop-in has to be applied FIRST - the hardening values then land on top of the reset.
+    - name: Find CIS drop-ins that disable IPv4 forwarding
+      ansible.builtin.find:
+        paths: /etc/sysctl.d
+        patterns: "*.conf"
+        excludes: "00-ip-forward.conf"
+        contains: '^\s*net\.ipv4\.(ip_forward|conf\.(all|default)\.forwarding)\s*='
+      register: ipv4_forwarding_drop_ins
+
+    - name: Remove them (libvirt and containers need IPv4 routing)
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ ipv4_forwarding_drop_ins.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Enable IPv4 forwarding, first in sysctl.d order
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/00-ip-forward.conf
+        content: |
+          # Deliberate deviation from CIS: libvirt and containers need IPv4 routing.
+          # Sorted first so the parameter reset this triggers happens before the
+          # hardening drop-ins apply. IPv6 forwarding is left off, as CIS wants.
+          net.ipv4.ip_forward = 1
+          net.ipv4.conf.all.forwarding = 1
+          net.ipv4.conf.default.forwarding = 1
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Apply sysctl settings
+      ansible.builtin.command: sysctl --system
+      changed_when: false
+
+    - name: Re-enable Bluetooth (masked by the CIS remediation)
+      ansible.builtin.systemd_service:
+        name: bluetooth.service
+        masked: false
+        enabled: true
+        state: started
+      failed_when: false
+
+    - name: Confirm forwarding is on and the hardened redirect setting survived it
+      ansible.builtin.command: sysctl -n net.ipv4.ip_forward net.ipv4.conf.all.accept_redirects
+      register: sysctl_state
+      changed_when: false
+      failed_when: sysctl_state.stdout_lines != ["1", "0"]
+
+    # Journal upload is off on this machine. The kickstart only installs and configures it when it
+    # was rendered with KS_JOURNAL_UPLOAD_URL (default: none), and it records that choice in the
+    # drop-in below. Without the drop-in the unit must not run, but it only exists when the
+    # systemd-journal-remote package is installed, so look before touching it.
+    - name: Look for the journal upload unit and the URL the kickstart may have configured
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/lib/systemd/system/systemd-journal-upload.service
+        - /etc/systemd/journal-upload.conf.d/10-url.conf
+      register: journal_upload
+
+    - name: Stop and disable systemd-journal-upload (no upload URL was configured)
+      ansible.builtin.systemd_service:
+        name: systemd-journal-upload.service
+        state: stopped
+        enabled: false
+      when:
+        - journal_upload.results[0].stat.exists
+        - not journal_upload.results[1].stat.exists
