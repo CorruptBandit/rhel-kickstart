@@ -1,4 +1,19 @@
+# Rendered kickstarts hold password hashes and the Red Hat activation key. The template
+# (ks.cfg.pkrtpl.hcl) is the only kickstart file that belongs in git.
 ks.cfg
+ks*.cfg
+*.cfg
+*.ks
+.render_ks.*
+
+# Generated passwords, under any name
 ks_credentials.txt
+*credentials*
+
+# Environment files with KS_* values
+.env
+.env.*
+*.env
 secrets.env
+
 .DS_Store

@@ -6,6 +6,8 @@
   connection: local
   become: true
   tasks:
+    # kickstart-scrub.service, installed by the kickstart, already does this on every boot without
+    # needing the network; this is the second pair of hands.
     - name: Remove installer copies of the kickstart (they contain secrets)
       ansible.builtin.file:
         path: "{{ item }}"
@@ -66,8 +68,23 @@
       changed_when: false
       failed_when: sysctl_state.stdout_lines != ["1", "0"]
 
-    - name: Stop and disable systemd-journal-upload
+    # Journal upload is off on this machine. The kickstart only installs and configures it when it
+    # was rendered with KS_JOURNAL_UPLOAD_URL (default: none), and it records that choice in the
+    # drop-in below. Without the drop-in the unit must not run, but it only exists when the
+    # systemd-journal-remote package is installed, so look before touching it.
+    - name: Look for the journal upload unit and the URL the kickstart may have configured
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/lib/systemd/system/systemd-journal-upload.service
+        - /etc/systemd/journal-upload.conf.d/10-url.conf
+      register: journal_upload
+
+    - name: Stop and disable systemd-journal-upload (no upload URL was configured)
       ansible.builtin.systemd_service:
         name: systemd-journal-upload.service
         state: stopped
         enabled: false
+      when:
+        - journal_upload.results[0].stat.exists
+        - not journal_upload.results[1].stat.exists
